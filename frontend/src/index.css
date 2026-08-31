@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+* {
+  scrollbar-color: theme("colors.ink.600") theme("colors.ink.900");
+}
+
+body {
+  @apply bg-ink-950 text-ink-50 antialiased;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+::selection {
+  @apply bg-brand-500/30 text-white;
+}
+
+/* Faint animated scan-line under active/loading indicators — used sparingly,
+   never as a page-wide effect (spec: no excessive glow/neon). */
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.pulse-dot {
+  animation: pulse-dot 1.6s ease-in-out infinite;
+}
