@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: querypilot
+          POSTGRES_PASSWORD: querypilot
+          POSTGRES_DB: querypilot
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U querypilot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://querypilot:querypilot@localhost:5432/querypilot
+      TEST_DATABASE_ADMIN_URL: postgresql://querypilot:querypilot@localhost:5432/querypilot
+      TEST_DATABASE_URL: postgresql+psycopg://querypilot:querypilot@localhost:5432/querypilot_test
+      REDIS_URL: redis://localhost:6379/0
+      JWT_SECRET: ci-test-secret
+      ENCRYPTION_KEY: ${{ 'zpN1sZTOhpQ6cJKmL0N-Yj29tvXR5v8qFhLQ9r6z6Zg=' }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements/dev.txt
+      - run: ruff check app tests --line-length 120
+      - run: alembic upgrade head
+      - run: python -m app.scripts.seed_plans
+      - run: pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm run build
+
+  agent:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: querypilot
+          POSTGRES_PASSWORD: querypilot
+          POSTGRES_DB: querypilot
+        ports: ["5442:5432"]
+        options: >-
+          --health-cmd "pg_isready -U querypilot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache-dependency-path: agent/go.sum
+      - run: go vet ./...
+      - run: gofmt -l . | tee /tmp/fmt.out && test ! -s /tmp/fmt.out
+      - run: go build ./...
+      - name: Enable pg_stat_statements on the CI Postgres
+        run: |
+          docker exec ${{ job.services.postgres.id }} psql -U querypilot -d querypilot -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
+      - run: go test ./...
+
+  # Verifies both production Dockerfile targets actually build from a clean
+  # image — this is what caught a real stale dependency pin (pydantic) during
+  # Phase 6 hardening that every other check had missed, since every local
+  # install up to that point had been incremental, never a from-scratch
+  # `pip install -r requirements/base.txt`. Images aren't pushed anywhere here.
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build backend production image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          target: production
+          push: false
+      - name: Build frontend production image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          target: production
+          push: false
+          build-args: |
+            VITE_API_BASE_URL=https://api.example.com/api/v1
