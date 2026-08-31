@@ -1,0 +1,105 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    # pg_stat_statements must be preloaded server-wide (spec section 17) — this
+    # is what lets QueryPilot collect real query statistics. Customer databases
+    # need the same shared_preload_libraries setting; local/demo Postgres here
+    # mirrors that requirement.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=all"]
+    environment:
+      POSTGRES_USER: querypilot
+      POSTGRES_PASSWORD: querypilot
+      POSTGRES_DB: querypilot
+    ports:
+      # Host port 5442 (not 5432) to avoid clashing with a native PostgreSQL
+      # install already running on the host machine.
+      - "5442:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U querypilot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Standalone PostgreSQL instance used only by the public demo mode (Section 44).
+  # Seeded with an intentionally inefficient schema/dataset in a later phase.
+  demo-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: demo
+    ports:
+      - "5433:5432"
+    volumes:
+      - demo_pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      # Explicit — the Dockerfile gained a `production` stage after `base` for
+      # Phase 6 hardening, and Docker builds the *last* stage when no target is
+      # given. Pinning this keeps local dev on the same image it always used.
+      target: base
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://querypilot:querypilot@postgres:5432/querypilot
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    command: >
+      sh -c "alembic upgrade head && python -m app.scripts.seed_plans && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  worker:
+    build:
+      context: ./backend
+      target: base
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://querypilot:querypilot@postgres:5432/querypilot
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    command: ["arq", "app.workers.worker_settings.WorkerSettings"]
+
+  frontend:
+    build:
+      context: ./frontend
+      # Same reasoning as backend above — the Dockerfile's last stage is now
+      # the nginx-based `production` target, not the dev server.
+      target: dev
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000/api/v1
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: ["npm", "run", "dev", "--", "--host"]
+
+volumes:
+  pgdata:
+  demo_pgdata:
