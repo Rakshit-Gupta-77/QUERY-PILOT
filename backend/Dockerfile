@@ -38,4 +38,9 @@ USER app
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--proxy-headers", "--forwarded-allow-ips=*"]
+# JSON-array form with a single "sh -c" script (not a bare word list) so the
+# && chain is interpreted by a real shell. Platforms like Render that let you
+# override the start command via a plain text field don't reliably preserve
+# this quoting themselves — baking it into the image's own default CMD avoids
+# depending on that. Migrations/seed are safe to re-run on every boot.
+CMD ["sh", "-c", "alembic upgrade head && python -m app.scripts.seed_plans && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4 --proxy-headers --forwarded-allow-ips=*"]
