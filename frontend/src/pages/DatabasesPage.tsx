@@ -12,7 +12,7 @@ import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Input } from "../components/ui/Input";
 import { PageHeader } from "../components/ui/PageHeader";
-import { extractErrorMessage } from "../lib/apiClient";
+import { apiClient, extractErrorMessage } from "../lib/apiClient";
 import { agentApi } from "../lib/agentApi";
 import { databaseApi } from "../lib/databaseApi";
 import { monitoringApi } from "../lib/monitoringApi";
@@ -71,7 +71,11 @@ function AgentStatusBadge({ status }: { status: AgentStatus["status"] | undefine
 
 function EnrollmentPanel({ enrollment, onDismiss }: { enrollment: AgentEnrollment; onDismiss: () => void }) {
   const [copied, setCopied] = useState(false);
-  const command = `querypilot-agent --enrollment-token=${enrollment.enrollment_token} --backend-url=${window.location.origin}`;
+  // The agent's --backend-url must be the API's bare origin (it appends /api/v1/agent/*
+  // itself) — never window.location.origin, which is the frontend's own domain and, on a
+  // split deployment (e.g. Vercel + Render), points nowhere near the actual backend.
+  const backendOrigin = new URL(apiClient.defaults.baseURL ?? window.location.origin).origin;
+  const command = `querypilot-agent --enrollment-token=${enrollment.enrollment_token} --backend-url=${backendOrigin}`;
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(command);
