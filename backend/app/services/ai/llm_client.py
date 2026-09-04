@@ -9,11 +9,14 @@ import json
 from dataclasses import dataclass
 
 import httpx
+import structlog
 from google import genai
 from google.genai import errors, types
 
 from app.core.config import settings
 from app.services.ai.schemas import AIRecommendation, CodeReviewSuggestion
+
+logger = structlog.get_logger(__name__)
 
 MODEL = settings.gemini_model
 
@@ -101,6 +104,7 @@ async def _generate_structured(*, system_prompt: str, user_content: str, respons
     except errors.ServerError as exc:
         raise AIServiceUnavailableError(f"AI service error ({exc.code}).") from exc
     except Exception as exc:  # noqa: BLE001 -- network/transport failures aren't typed SDK errors
+        logger.error("ai.generate_content.unexpected_error", error_type=type(exc).__name__, error=str(exc))
         raise AIServiceUnavailableError("Could not reach the AI service.") from exc
 
     parsed = response.parsed
