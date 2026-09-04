@@ -43,4 +43,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 # override the start command via a plain text field don't reliably preserve
 # this quoting themselves — baking it into the image's own default CMD avoids
 # depending on that. Migrations/seed are safe to re-run on every boot.
-CMD ["sh", "-c", "alembic upgrade head && python -m app.scripts.seed_plans && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4 --proxy-headers --forwarded-allow-ips=*"]
+#
+# Worker count reads ${WEB_CONCURRENCY}, not a hardcoded number: Render (and
+# similar platforms) already export it sized to the instance's actual RAM/CPU
+# (e.g. 1 on a 512Mi free-tier box) — 4 hardcoded workers there OOM-kills the
+# container, since each is a full copy of the FastAPI + SQLAlchemy process.
+# Falls back to 4 for bare `docker run` outside such a platform.
+CMD ["sh", "-c", "alembic upgrade head && python -m app.scripts.seed_plans && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY:-4} --proxy-headers --forwarded-allow-ips=*"]
