@@ -3,7 +3,7 @@
 **Your AI Database Performance Engineer.**
 
 QueryPilot is a SaaS product that connects to a customer's PostgreSQL database,
-discovers slow queries and execution-plan bottlenecks, and uses Google Gemini — backed
+discovers slow queries and execution-plan bottlenecks, and uses a configurable local LLM — backed
 by deterministic PostgreSQL telemetry (`pg_stat_statements`, `EXPLAIN ANALYZE`,
 schema/index metadata) — to recommend, validate, and benchmark optimizations.
 
@@ -34,10 +34,10 @@ React (Vite/TS/Tailwind)  →  FastAPI (modular monolith)  →  PostgreSQL (app 
 - **App database** — PostgreSQL. This stores QueryPilot's own SaaS metadata
   only (users, workspaces, subscriptions, ...) — never a customer's actual
   database contents.
-- **AI** — Google Gemini (`google-genai`, forced structured JSON output via
-  `response_schema=`). The original spec called for Claude; this was switched
-  at the user's explicit request. `app/services/ai/` is provider-isolated —
-  swapping back or supporting both means changing `llm_client.py` only.
+- **AI** — an OpenAI-compatible local LLM endpoint (Ollama by default), with
+  structured JSON validated by Pydantic. `app/services/ai/` is provider-isolated,
+  so a hosted provider can be used by changing `LLM_BASE_URL`, `LLM_API_KEY`,
+  and `LLM_MODEL` without changing application code.
 - **Billing** — Stripe (`stripe` Python SDK, async client methods). Checkout
   Session for new subscriptions, Billing Portal for upgrade/downgrade/cancel,
   webhooks (signature-verified, idempotent via `processed_webhook_events`) keep
@@ -51,7 +51,7 @@ React (Vite/TS/Tailwind)  →  FastAPI (modular monolith)  →  PostgreSQL (app 
   short-lived JWT (`app/services/github/app_client.py`, RS256 via PyJWT +
   `cryptography`, already a dependency). Repository review is static-only —
   SQL/migration files are parsed with the same SQLGlot-based safety
-  classifier used elsewhere, no execution, and Gemini only ever produces a
+  classifier used elsewhere, no execution, and the LLM only ever produces a
   read-only summary; nothing is ever pushed or modified in the customer's repo.
 - **Slack** — standard OAuth v2 (`oauth.v2.access`), raw `httpx` calls against
   Slack's Web API (no `slack_sdk` dependency needed for this scope). Unlike
@@ -222,7 +222,7 @@ connection management (create/test/discover/delete, plan limit enforcement,
 password never returned, cross-workspace isolation), query intelligence
 (SQL safety classification, EXPLAIN execution against a real Postgres,
 rule-engine findings, pg_stat_statements collection ranked by total exec time),
-AI recommendations (structured Gemini output, SQL safety re-validation on
+AI recommendations (structured LLM output, SQL safety re-validation on
 every AI-suggested statement, real EXPLAIN ANALYZE benchmarking, human
 approval required before any index is actually created), monitoring
 (regression detection via incremental pg_stat_statements deltas — not raw
@@ -235,9 +235,9 @@ this so local dev and the test suite have real data to collect. A CI Postgres
 service container can't override Postgres startup flags, so
 `test_collect_stats_and_rank_by_impact` skips itself there instead of failing.
 
-AI recommendation tests mock the Gemini API call itself (asserting on our own
+AI recommendation tests mock the LLM call itself (asserting on our own
 prompt-construction, safety-filtering, and persistence logic) — a real call
-still needs a valid `GEMINI_API_KEY` in `.env`. One test intentionally runs
+still needs a configured LLM endpoint in `.env`. One test intentionally runs
 with no key configured, to exercise the real "AI service unavailable" error
 path end-to-end.
 
@@ -291,7 +291,7 @@ Implemented:
       deterministic rule engine (seq scan on large table, bad row estimates,
       expensive/disk sorts, expensive nested loops, function-blocks-index,
       SELECT *), pg_stat_statements collection ranked by total exec time
-- [x] AI recommendations (Gemini, forced structured output): summary, root
+- [x] AI recommendations (LLM, forced structured output): summary, root
       causes, index/query-rewrite suggestions, tradeoffs, risks, confidence —
       every piece of AI-suggested SQL is independently re-validated before
       it's shown or ever allowed to run. Query-rewrite benchmarking is
@@ -316,7 +316,7 @@ Implemented:
       short-lived JWT app auth, on-demand installation tokens — no GitHub
       token ever stored at rest), repository listing scoped to the
       installation, static SQL/migration-file review (SQLGlot safety
-      classification + an optional read-only Gemini summary, no execution,
+      classification + an optional read-only LLM summary, no execution,
       never auto-modifies or pushes code), and a disconnect flow that
       uninstalls the app
 - [x] Slack integration: OAuth v2 connect (state-token CSRF-protected),
@@ -334,7 +334,7 @@ Implemented:
       backend and Postgres, not just unit tests
 - [x] Admin dashboard: platform-admin RBAC (`User.is_superadmin`, granted only
       out-of-band via a script — never through the API), users (with
-      suspend/unsuspend), workspaces, subscription/MRR overview, Gemini
+      suspend/unsuspend), workspaces, subscription/MRR overview, LLM
       usage + cost tracking, database connections, private agent status,
       failed integrations, cross-workspace alerts, error logs, and an audit
       log covering auth events, membership changes, and admin actions —
@@ -348,7 +348,7 @@ Implemented:
       the Go agent and to actually building both production images, and a
       `DEPLOYMENT.md` covering secrets management/backups/HTTPS/monitoring/
       scaling. Also fixed a real latent bug this work surfaced: `base.txt`
-      pinned `pydantic==2.10.4`, incompatible with `google-genai`'s actual
+      pinned `pydantic==2.10.4`, incompatible with the LLM client's actual
       `>=2.12.5` requirement — invisible locally because every dependency had
       been installed incrementally into an already-resolved `.venv`, never
       from a clean `pip install -r requirements/base.txt` until this phase's
@@ -362,5 +362,5 @@ Not yet built:
 ## Environment variables
 
 See `.env.example` at the repo root for the full list (database, Redis, JWT,
-Stripe, Gemini, Resend, GitHub, Slack, Sentry, AWS). Never commit a real
+Stripe, LLM, Resend, GitHub, Slack, Sentry, AWS). Never commit a real
 `.env` file.

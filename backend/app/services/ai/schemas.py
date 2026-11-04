@@ -1,6 +1,4 @@
-"""Structured AI output schema (spec section 24). Gemini is forced to respond
-in exactly this shape via `response_schema=`, so there is never any prose to
-parse — a response either validates against this or the call fails cleanly."""
+"""Structured output schemas for the configured LLM."""
 
 from pydantic import BaseModel, Field
 

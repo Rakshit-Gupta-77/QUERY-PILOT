@@ -23,11 +23,12 @@ class Settings(BaseSettings):
 
     encryption_key: str = ""
 
+    # OpenAI-compatible local LLM endpoint (Ollama works out of the box).
+    llm_base_url: str = "http://localhost:11434/v1"
+    llm_api_key: str = ""
+    llm_model: str = "qwen2.5:7b"
+    # Kept as a compatibility alias for existing test and deployment overrides.
     gemini_api_key: str = ""
-    # gemini-3.7-flash is newer/"new Stable" per Google's docs, but was returning
-    # 503 "high demand" errors in testing; gemini-2.5-flash is verified working
-    # end-to-end. Switch back once 3.7's availability settles down.
-    gemini_model: str = "gemini-2.5-flash"
 
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""

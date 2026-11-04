@@ -17,7 +17,7 @@ defaults:
 
 ## Secrets management
 
-Every secret in `.env.example` (Stripe, Gemini, GitHub, Slack, AWS, JWT,
+Every secret in `.env.example` (Stripe, LLM, GitHub, Slack, AWS, JWT,
 encryption key, database/Redis URLs with embedded credentials) must reach the
 running containers as environment variables — **never baked into an image
 layer or committed to git** (both `.env` and `.env.*` are gitignored; keep it

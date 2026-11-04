@@ -18,7 +18,7 @@ QueryPilot's backend network access or credentials to your database.
   (`internal/allowlist`) that the statement is a single read-only
   `SELECT`/`WITH`. It has no code path that can run `INSERT`/`UPDATE`/
   `DELETE`/DDL, and it never executes AI-generated SQL directly — the
-  backend's Gemini integration only ever produces suggestions for a human to
+  backend's LLM integration only ever produces suggestions for a human to
   review; nothing it generates reaches this agent as something to execute.
 - **Stores one secret at rest:** its own API key, in
   `~/.querypilot-agent/state.json` (owner-only file permissions), used only to
